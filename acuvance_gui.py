@@ -54,8 +54,8 @@ from acuvance_core import (
     wait_for_device,
 )
 
-WINDOW_W = 620
-WINDOW_H = 440
+WINDOW_W = 680
+WINDOW_H = 480
 
 DOT_COLORS = {
     "idle": "#888888",
@@ -204,7 +204,7 @@ class MainWindow(QMainWindow):
         title_font.setBold(True)
         title.setFont(title_font)
         subtitle = QLabel("Unofficial utility · XARVIS XX / S.BUS adapter · No warranty")
-        subtitle.setStyleSheet("color: palette(mid);")
+        subtitle.setEnabled(False)
         title_box.addWidget(title)
         title_box.addWidget(subtitle)
         header.addLayout(title_box)
@@ -213,11 +213,11 @@ class MainWindow(QMainWindow):
         self.btn_mode_basic = QPushButton("Basic")
         self.btn_mode_basic.setCheckable(True)
         self.btn_mode_basic.setChecked(True)
-        self.btn_mode_basic.setFixedWidth(78)
+        self.btn_mode_basic.setMinimumWidth(96)
 
         self.btn_mode_adv = QPushButton("Advanced")
         self.btn_mode_adv.setCheckable(True)
-        self.btn_mode_adv.setFixedWidth(78)
+        self.btn_mode_adv.setMinimumWidth(96)
 
         mode_group = QButtonGroup(self)
         mode_group.setExclusive(True)
@@ -269,9 +269,11 @@ class MainWindow(QMainWindow):
         # Step 1: Update Kit
         s1 = QGroupBox("Connect the USB Update Device Kit")
         s1_l = QVBoxLayout(s1)
-        s1_l.addWidget(
-            QLabel("Plug the Acuvance Update Device Kit directly into your computer (avoid unpowered USB hubs).")
+        s1_hint = QLabel(
+            "Plug the Acuvance Update Device Kit directly into your computer (avoid unpowered USB hubs)."
         )
+        s1_hint.setWordWrap(True)
+        s1_l.addWidget(s1_hint)
         port_row = QHBoxLayout()
         self.basic_port_combo = QComboBox()
         self.basic_port_combo.currentIndexChanged.connect(self._on_basic_port_changed)
@@ -296,9 +298,11 @@ class MainWindow(QMainWindow):
         # Step 2: Firmware file
         s2 = QGroupBox("Choose official firmware file (.kyc or .upd)")
         s2_l = QVBoxLayout(s2)
-        s2_l.addWidget(
-            QLabel("Firmware files are not bundled. Select a file downloaded from Acuvance to validate it before connecting your device.")
+        s2_hint = QLabel(
+            "Firmware files are not bundled. Select a file downloaded from Acuvance to validate it before connecting your device."
         )
+        s2_hint.setWordWrap(True)
+        s2_l.addWidget(s2_hint)
         fw_row = QHBoxLayout()
         self.basic_fw_btn = QPushButton("Choose Firmware File…")
         self.basic_fw_btn.clicked.connect(self._choose_firmware)
@@ -326,9 +330,11 @@ class MainWindow(QMainWindow):
         # Step 3: Connect device
         s3 = QGroupBox("Detect your ESC or S.BUS adapter")
         s3_l = QVBoxLayout(s3)
-        s3_l.addWidget(
-            QLabel("Click Start Detecting, then connect your ESC or S.BUS adapter and power it ON while waiting.")
+        s3_hint = QLabel(
+            "Click Start Detecting, then connect your ESC or S.BUS adapter and power it ON while waiting."
         )
+        s3_hint.setWordWrap(True)
+        s3_l.addWidget(s3_hint)
         det_row = QHBoxLayout()
         self.basic_probe_btn = QPushButton("Start Detecting")
         self.basic_probe_btn.clicked.connect(self._toggle_probe)
@@ -427,7 +433,8 @@ class MainWindow(QMainWindow):
 
         dev_box = QGroupBox("Device (auto-detected)")
         dl = QFormLayout(dev_box)
-        dl.setSpacing(5)
+        dl.setContentsMargins(10, 8, 10, 8)
+        dl.setVerticalSpacing(6)
         kit_r = QHBoxLayout()
         self.adv_kit_dot = make_dot_label()
         self.adv_kit_text = QLabel("Untested")
@@ -457,7 +464,8 @@ class MainWindow(QMainWindow):
 
         fw_box = QGroupBox("Firmware (.kyc / .upd)")
         fl = QFormLayout(fw_box)
-        fl.setSpacing(5)
+        fl.setContentsMargins(10, 8, 10, 8)
+        fl.setVerticalSpacing(6)
         self.adv_fw_btn = QPushButton("Choose File…")
         self.adv_fw_btn.clicked.connect(self._choose_firmware)
         fl.addRow("File:", self.adv_fw_btn)
@@ -485,6 +493,7 @@ class MainWindow(QMainWindow):
         compat_r = QHBoxLayout()
         self.adv_compat_dot = make_dot_label()
         self.adv_compat_text = QLabel("Load a firmware file and detect a device to verify compatibility.")
+        self.adv_compat_text.setWordWrap(True)
         compat_r.addWidget(self.adv_compat_dot)
         compat_r.addWidget(self.adv_compat_text, 1)
         ul.addLayout(compat_r)
@@ -683,6 +692,10 @@ class MainWindow(QMainWindow):
     def _busy(self):
         return self.worker is not None and self.worker.isRunning()
 
+    def _on_worker_finished(self):
+        self.worker = None
+        self._sync_ui()
+
     def _start_check_kit(self):
         if self._busy():
             return
@@ -694,6 +707,7 @@ class MainWindow(QMainWindow):
         self.worker = SerialWorker("check_kit", port, parent=self)
         self.worker.log_line.connect(self._append_log)
         self.worker.kit_result.connect(self._on_kit_result)
+        self.worker.finished.connect(self._on_worker_finished)
         self.worker.start()
         self._sync_ui()
 
@@ -732,6 +746,7 @@ class MainWindow(QMainWindow):
         self.worker = SerialWorker("probe", port, stop_event=self.stop_event, parent=self)
         self.worker.log_line.connect(self._append_log)
         self.worker.device_result.connect(self._on_device_result)
+        self.worker.finished.connect(self._on_worker_finished)
         self.worker.start()
         self._sync_ui()
 
@@ -831,6 +846,7 @@ class MainWindow(QMainWindow):
         self.worker.log_line.connect(self._append_log)
         self.worker.progress.connect(self._on_flash_progress)
         self.worker.flash_result.connect(self._on_flash_result)
+        self.worker.finished.connect(self._on_worker_finished)
         self.worker.start()
         self._sync_ui()
 
