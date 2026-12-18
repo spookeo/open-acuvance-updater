@@ -8,11 +8,11 @@ Unofficial, open-source utility for inspecting and updating Acuvance ESCs and S.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Update Device Kit echo check (`--check-kit`) | Working | Verified on macOS |
-| Device detection & ID (`--probe`) | Working | Verified on macOS with XARVIS XX (`0A.0C.C1`) and S.BUS adapter (`0B.00.B3`) |
-| Firmware validation & match (`--dry-run`) | Working | Verified on macOS with XARVIS XX `Ver.C140` (`0A.0C.C1.40`) |
-| Desktop UI (`acuvance_gui.py`) | Ready to test | Native PySide6 with fixed-size `Basic` (wizard) & `Advanced` modes; Flash gated behind `Experimental` toggle |
-| Firmware flashing (`--flash`) | **Experimental / Untested on macOS** | Based on USB captures of Windows Update Tool 1.0.9; aborted-flash recovery has **not** yet been verified |
+| Update Device Kit echo check (`--check-kit`) | Working | Verified on macOS (CLI & GUI) |
+| Device detection & ID (`--probe`) | Working | Verified on macOS with XARVIS XX (`0A.0C.C1`) and S.BUS adapter (`0B.00.B3`); RAD read-only probe planned |
+| Firmware validation & match (`--dry-run`) | Working | Verified on macOS (CLI & GUI) with XARVIS XX `Ver.C140` (`0A.0C.C1.40`) |
+| Desktop UI (`acuvance_gui.py`) | Verified on macOS (read-only) | Native PySide6 with fixed-size `Basic` (wizard) & `Advanced` modes; Flash gated behind `Experimental` toggle |
+| Firmware flashing (`--flash`) | **Experimental / Untested on macOS** | Based on USB captures of Windows Update Tool 1.0.9; awaiting spare XARVIS / S.BUS Link unit to verify flashing & abort recovery |
 | TAOIII | Unsupported | Not captured |
 
 ## Firmware Notice
