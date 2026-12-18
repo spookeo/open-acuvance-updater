@@ -1,0 +1,26 @@
+# Firmware binaries & proprietary Acuvance files (never commit)
+*.kyc
+*.upd
+*.exe
+*.bin
+*.hex
+
+# USB captures & reverse-engineering artifacts
+*.pcap
+*.pcapng
+*.usbmon
+*.sal
+*.logicdata
+
+# Session logs
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# macOS / OS
+.DS_Store
+Thumbs.db
