@@ -1,6 +1,6 @@
 # open-acuvance-updater
 
-Unofficial, open-source utility for inspecting and updating Acuvance ESCs and S.BUS adapters via the Acuvance Update Device Kit (CP2102 USB-UART). Currently a Python CLI targeting **macOS and Linux**, with an Android (USB OTG) companion planned later.
+Unofficial, open-source utility for inspecting and updating Acuvance ESCs and S.BUS adapters via the Acuvance Update Device Kit (CP2102 USB-UART). Provides both a **CLI** and a native **PySide6 desktop UI** for macOS and Linux (with an Android USB OTG companion planned later).
 
 > **Disclaimer:** This is an independent, personal open-source project and is **not affiliated with or endorsed by Acuvance**. Use at your own risk—no warranty is provided. An interrupted or failed firmware flash may leave your hardware unusable.
 
@@ -11,6 +11,7 @@ Unofficial, open-source utility for inspecting and updating Acuvance ESCs and S.
 | Update Device Kit echo check (`--check-kit`) | Working | Verified on macOS |
 | Device detection & ID (`--probe`) | Working | Verified on macOS with XARVIS XX (`0A.0C.C1`) and S.BUS adapter (`0B.00.B3`) |
 | Firmware validation & match (`--dry-run`) | Working | Verified on macOS with XARVIS XX `Ver.C140` (`0A.0C.C1.40`) |
+| Desktop UI (`acuvance_gui.py`) | Ready to test | Native PySide6 with fixed-size `Basic` (wizard) & `Advanced` modes; Flash gated behind `Experimental` toggle |
 | Firmware flashing (`--flash`) | **Experimental / Untested on macOS** | Based on USB captures of Windows Update Tool 1.0.9; aborted-flash recovery has **not** yet been verified |
 | TAOIII | Unsupported | Not captured |
 
@@ -22,9 +23,21 @@ Unofficial, open-source utility for inspecting and updating Acuvance ESCs and S.
 
 - Python 3.8+
 - `pyserial` (`pip install pyserial`)
+- `PySide6` for the desktop UI (`pip install PySide6`)
 - Acuvance Update Device Kit (CP2102 USB-UART) connected directly to your computer (avoid unpowered USB hubs)
 
 ## Usage
+
+### Desktop UI (macOS / Linux)
+
+```bash
+pip install -r requirements.txt
+python3 acuvance_gui.py
+```
+
+Includes a top-bar toggle between **Basic** (4-step guided wizard) and **Advanced** (single-window utility with a separate **Log** tab) inside the same fixed window size.
+
+### CLI
 
 Start the script first so it is actively probing (`.....`), then connect and **power on** the device (catching its power-on bootloader window):
 
@@ -44,14 +57,20 @@ python3 acuvance_flash.py /dev/cu.usbserial-10 --flash "XARVIS_XX_0A.0C.C1.40 (V
 
 On Linux, replace `/dev/cu.usbserial-10` with your CP2102 port (typically `/dev/ttyUSB0`).
 
+## Architecture
+
+- `acuvance_core.py` — Shared serial protocol, Intel HEX / `.upd` validation, SHA-256, logging, and sleep/`SIGINT` safety guards.
+- `acuvance_flash.py` — Headless CLI wrapper.
+- `acuvance_gui.py` — Native PySide6 GUI wrapper.
+
 ## Safety Checks Included
 
-- Fails closed if the model/version cannot be parsed from the firmware filename (override only with `--force`).
-- Restricts flashing to observed models (`0A.0C.C1`, `0B.00.B3`) unless `--force` is passed.
+- Fails closed if the model/version cannot be parsed from the firmware filename (override only with `--force` in CLI).
+- Restricts flashing to observed models (`0A.0C.C1`, `0B.00.B3`) unless `--force` is passed in CLI.
+- Auto-detects ESC vs S.BUS adapter via `0xD6` instead of manual radio selection.
 - Validates `.kyc` (Intel HEX checksums, lengths, record types, single EOF, non-empty data) and prints SHA-256 before connecting hardware.
-- Optional `--expected-sha256` flag to pin exact firmware file hashes.
-- Holds a macOS `caffeinate -i` sleep assertion and ignores `SIGINT` (Ctrl+C) during the erase/write window.
-- Optional `--log FILE` for timestamped UTC diagnostics.
+- Holds a macOS `caffeinate -i` sleep assertion, ignores `SIGINT` (Ctrl+C) in CLI, and blocks closing the GUI window during the erase/write window.
+- Optional `--log FILE` (CLI) / **Log** tab & **Save Log…** (GUI) for timestamped UTC diagnostics.
 
 ## License
 
