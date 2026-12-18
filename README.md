@@ -2,7 +2,11 @@
 
 Unofficial, open-source utility for inspecting and updating Acuvance ESCs and S.BUS adapters via the Acuvance Update Device Kit (CP2102 USB-UART). Provides both a **CLI** and a native **PySide6 desktop UI** for macOS and Linux (with an Android USB OTG companion planned later).
 
-> **Disclaimer:** This is an independent, personal open-source project and is **not affiliated with or endorsed by Acuvance**. Use at your own risk—no warranty is provided. An interrupted or failed firmware flash may leave your hardware unusable.
+> **⚠️ Warning — Do NOT flash firmware yet:** Flashing is currently **UNTESTED** and may brick your hardware. Right now, only read-only features (kit check, device detection, firmware validation, and dry-run) have been tested on macOS.
+>
+> **Tested hardware:** Only the **Acuvance Update Device Kit III (`OP-15087`)** has been tested so far.
+>
+> **Disclaimer:** This is an independent, personal open-source project and is **not affiliated with or endorsed by Acuvance**. Use at your own risk—no warranty is provided.
 
 ## Current Status
 
@@ -12,7 +16,7 @@ Unofficial, open-source utility for inspecting and updating Acuvance ESCs and S.
 | Device detection & ID (`--probe`) | 🟢 Working | Verified on macOS with XARVIS XX (`0A.0C.C1`) and S.BUS adapter (`0B.00.B3`); RAD read-only probe planned |
 | Firmware validation & match (`--dry-run`) | 🟢 Working | Verified on macOS (CLI & GUI) with XARVIS XX `Ver.C140` (`0A.0C.C1.40`) |
 | Desktop UI (`acuvance_gui.py`) | 🟢 Verified (read-only) | Native PySide6 with fixed-size `Basic` (wizard) & `Advanced` modes; Flash gated behind `Experimental` toggle |
-| Firmware flashing (`--flash`) | 🟡 Experimental / Untested | Based on USB captures of Windows Update Tool 1.0.9; awaiting spare XARVIS / S.BUS Link unit to verify flashing & abort recovery |
+| Firmware flashing (`--flash`) | 🟡 Do NOT use yet | **UNTESTED** — based on USB captures of Windows Update Tool 1.0.9; awaiting spare XARVIS / S.BUS Link unit to verify flashing & abort recovery |
 | TAOIII | 🔴 Unsupported | Not captured |
 
 ## Firmware Notice
@@ -24,7 +28,7 @@ Unofficial, open-source utility for inspecting and updating Acuvance ESCs and S.
 - Python 3.8+
 - `pyserial` (`pip install pyserial`)
 - `PySide6` for the desktop UI (`pip install PySide6`)
-- Acuvance Update Device Kit (CP2102 USB-UART) connected directly to your computer (avoid unpowered USB hubs)
+- **Acuvance Update Device Kit III (`OP-15087`)** (CP2102 USB-UART — the only kit tested so far), connected directly to your computer (avoid unpowered USB hubs)
 
 ## Usage
 
