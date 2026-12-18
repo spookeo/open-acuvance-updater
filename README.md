@@ -78,4 +78,4 @@ On Linux, replace `/dev/cu.usbserial-10` with your CP2102 port (typically `/dev/
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Licensed under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/) — see [LICENSE](LICENSE). Free to use, copy, modify/fork, and publish for **noncommercial purposes only** (no selling or commercial use).
