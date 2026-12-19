@@ -276,7 +276,7 @@ class MainWindow(QMainWindow):
 
         self.wizard_stack = QStackedWidget()
 
-        # Step 1: Update Kit
+        # Step 1: Update Kit (auto-detected; port selector lives in Advanced mode)
         s1 = QGroupBox("Connect the USB Update Device Kit")
         s1_l = QVBoxLayout(s1)
         s1_hint = QLabel(
@@ -284,42 +284,74 @@ class MainWindow(QMainWindow):
         )
         s1_hint.setWordWrap(True)
         s1_l.addWidget(s1_hint)
-        port_row = QHBoxLayout()
-        self.basic_port_combo = QComboBox()
-        self.basic_port_combo.currentIndexChanged.connect(self._on_basic_port_changed)
+
+        kit_stat_row = QHBoxLayout()
+        self.basic_kit_dot = make_dot_label()
+        self.basic_kit_text = QLabel("Waiting for Update Device Kit…")
+        self.basic_kit_text.setWordWrap(True)
+        kit_stat_row.addWidget(self.basic_kit_dot)
+        kit_stat_row.addWidget(self.basic_kit_text, 1)
+        s1_l.addLayout(kit_stat_row)
+
+        kit_btn_row = QHBoxLayout()
         self.basic_refresh_btn = QPushButton("Refresh")
         self.basic_refresh_btn.clicked.connect(self._refresh_ports)
         self.basic_test_btn = QPushButton("Test Kit")
         self.basic_test_btn.clicked.connect(self._start_check_kit)
-        port_row.addWidget(self.basic_port_combo, 1)
-        port_row.addWidget(self.basic_refresh_btn)
-        port_row.addWidget(self.basic_test_btn)
-        s1_l.addLayout(port_row)
+        kit_btn_row.addWidget(self.basic_refresh_btn)
+        kit_btn_row.addWidget(self.basic_test_btn)
+        kit_btn_row.addStretch(1)
+        s1_l.addLayout(kit_btn_row)
 
-        kit_stat_row = QHBoxLayout()
-        self.basic_kit_dot = make_dot_label()
-        self.basic_kit_text = QLabel("Not tested yet.")
-        kit_stat_row.addWidget(self.basic_kit_dot)
-        kit_stat_row.addWidget(self.basic_kit_text, 1)
-        s1_l.addLayout(kit_stat_row)
+        adv_hint = QLabel("Need to pick a specific serial port? Switch to Advanced mode.")
+        adv_hint.setEnabled(False)
+        s1_l.addWidget(adv_hint)
         s1_l.addStretch(1)
         self.wizard_stack.addWidget(s1)
 
-        # Step 2: Firmware file
-        s2 = QGroupBox("Choose official firmware file (.kyc or .upd)")
-        s2_l = QVBoxLayout(s2)
-        s2_hint = QLabel(
-            "Firmware files are not bundled. Select a file downloaded from Acuvance to validate it before connecting your device."
+        # Step 2: Connect & identify device (before choosing firmware)
+        s2_dev = QGroupBox("Detect your ESC or S.BUS adapter")
+        s2_dev_l = QVBoxLayout(s2_dev)
+        s2_dev_hint = QLabel(
+            "Click Start Detecting, then connect your ESC or S.BUS adapter and power it ON while waiting."
         )
-        s2_hint.setWordWrap(True)
-        s2_l.addWidget(s2_hint)
+        s2_dev_hint.setWordWrap(True)
+        s2_dev_l.addWidget(s2_dev_hint)
+        det_row = QHBoxLayout()
+        self.basic_probe_btn = QPushButton("Start Detecting")
+        self.basic_probe_btn.clicked.connect(self._toggle_probe)
+        self.basic_probe_bar = QProgressBar()
+        self.basic_probe_bar.setRange(0, 1)
+        self.basic_probe_bar.setValue(0)
+        self.basic_probe_bar.setTextVisible(False)
+        det_row.addWidget(self.basic_probe_btn)
+        det_row.addWidget(self.basic_probe_bar, 1)
+        s2_dev_l.addLayout(det_row)
+
+        dev_stat_row = QHBoxLayout()
+        self.basic_dev_dot = make_dot_label()
+        self.basic_dev_text = QLabel("No device detected.")
+        dev_stat_row.addWidget(self.basic_dev_dot)
+        dev_stat_row.addWidget(self.basic_dev_text, 1)
+        s2_dev_l.addLayout(dev_stat_row)
+        s2_dev_l.addStretch(1)
+        self.wizard_stack.addWidget(s2_dev)
+
+        # Step 3: Firmware file (guided by detected device)
+        s3_fw = QGroupBox("Choose official firmware file (.kyc or .upd)")
+        s3_fw_l = QVBoxLayout(s3_fw)
+        self.basic_fw_hint = QLabel(
+            "Firmware files are not bundled. Select a file downloaded from Acuvance to validate it before updating."
+        )
+        self.basic_fw_hint.setWordWrap(True)
+        s3_fw_l.addWidget(self.basic_fw_hint)
         fw_row = QHBoxLayout()
         self.basic_fw_btn = QPushButton("Choose Firmware File…")
         self.basic_fw_btn.clicked.connect(self._choose_firmware)
         self.basic_fw_name = QLabel("No file selected")
         fw_row.addWidget(self.basic_fw_btn)
         fw_row.addWidget(self.basic_fw_name, 1)
-        s2_l.addLayout(fw_row)
+        s3_fw_l.addLayout(fw_row)
 
         fw_form = QFormLayout()
         fw_form.setSpacing(4)
@@ -333,37 +365,9 @@ class MainWindow(QMainWindow):
         fw_form.addRow("Target version:", self.basic_fw_ver)
         fw_form.addRow("Size / blocks:", self.basic_fw_meta)
         fw_form.addRow("SHA-256:", self.basic_fw_sha)
-        s2_l.addLayout(fw_form)
-        s2_l.addStretch(1)
-        self.wizard_stack.addWidget(s2)
-
-        # Step 3: Connect device
-        s3 = QGroupBox("Detect your ESC or S.BUS adapter")
-        s3_l = QVBoxLayout(s3)
-        s3_hint = QLabel(
-            "Click Start Detecting, then connect your ESC or S.BUS adapter and power it ON while waiting."
-        )
-        s3_hint.setWordWrap(True)
-        s3_l.addWidget(s3_hint)
-        det_row = QHBoxLayout()
-        self.basic_probe_btn = QPushButton("Start Detecting")
-        self.basic_probe_btn.clicked.connect(self._toggle_probe)
-        self.basic_probe_bar = QProgressBar()
-        self.basic_probe_bar.setRange(0, 1)
-        self.basic_probe_bar.setValue(0)
-        self.basic_probe_bar.setTextVisible(False)
-        det_row.addWidget(self.basic_probe_btn)
-        det_row.addWidget(self.basic_probe_bar, 1)
-        s3_l.addLayout(det_row)
-
-        dev_stat_row = QHBoxLayout()
-        self.basic_dev_dot = make_dot_label()
-        self.basic_dev_text = QLabel("No device detected.")
-        dev_stat_row.addWidget(self.basic_dev_dot)
-        dev_stat_row.addWidget(self.basic_dev_text, 1)
-        s3_l.addLayout(dev_stat_row)
-        s3_l.addStretch(1)
-        self.wizard_stack.addWidget(s3)
+        s3_fw_l.addLayout(fw_form)
+        s3_fw_l.addStretch(1)
+        self.wizard_stack.addWidget(s3_fw)
 
         # Step 4: Verify & Flash
         s4 = QGroupBox("Verify compatibility and update")
@@ -613,21 +617,21 @@ class MainWindow(QMainWindow):
         else:
             target_port = ports[0]["device"] if ports else None
 
-        for combo in (self.basic_port_combo, self.adv_port_combo):
-            combo.blockSignals(True)
-            combo.clear()
-            for p in ports:
-                label = p["device"]
-                if p["is_cp2102"]:
-                    label += "  (CP2102)"
-                combo.addItem(label, p["device"])
-            if not ports:
-                combo.addItem("No serial ports found", None)
-            elif target_port:
-                idx = combo.findData(target_port)
-                if idx >= 0:
-                    combo.setCurrentIndex(idx)
-            combo.blockSignals(False)
+        combo = self.adv_port_combo
+        combo.blockSignals(True)
+        combo.clear()
+        for p in ports:
+            label = p["device"]
+            if p["is_cp2102"]:
+                label += "  (CP2102)"
+            combo.addItem(label, p["device"])
+        if not ports:
+            combo.addItem("No serial ports found", None)
+        elif target_port:
+            idx = combo.findData(target_port)
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+        combo.blockSignals(False)
 
         new_port = self._selected_port()
         port_lost = prev_port is not None and prev_port not in new_devices
@@ -652,20 +656,7 @@ class MainWindow(QMainWindow):
     def _selected_port(self):
         return self.adv_port_combo.currentData()
 
-    def _on_basic_port_changed(self):
-        idx = self.basic_port_combo.currentIndex()
-        self.adv_port_combo.blockSignals(True)
-        self.adv_port_combo.setCurrentIndex(idx)
-        self.adv_port_combo.blockSignals(False)
-        self._reset_device_status()
-        self._reset_kit_status()
-        self._sync_ui()
-
     def _on_adv_port_changed(self):
-        idx = self.adv_port_combo.currentIndex()
-        self.basic_port_combo.blockSignals(True)
-        self.basic_port_combo.setCurrentIndex(idx)
-        self.basic_port_combo.blockSignals(False)
         self._reset_device_status()
         self._reset_kit_status()
         self._sync_ui()
@@ -836,8 +827,10 @@ class MainWindow(QMainWindow):
         set_dot(self.basic_kit_dot, "ok" if ok else "err")
         set_dot(self.adv_kit_dot, "ok" if ok else "err")
         if ok:
-            suffix = f" ({seen} already answering)" if seen else ""
-            self.basic_kit_text.setText(f"Kit OK{suffix}.")
+            port = self._selected_port()
+            port_info = f" ({port})" if port else ""
+            suffix = f" — {seen} already answering" if seen else ""
+            self.basic_kit_text.setText(f"Kit OK{port_info}{suffix}.")
             self.adv_kit_text.setText("OK (19200 8N1)")
             self.status_label.setText("Update Device Kit verified.")
         else:
@@ -1001,16 +994,28 @@ class MainWindow(QMainWindow):
 
         titles = [
             "Step 1 of 4  —  Update Device Kit",
-            "Step 2 of 4  —  Firmware File",
-            "Step 3 of 4  —  Connect Device",
+            "Step 2 of 4  —  Connect Device",
+            "Step 3 of 4  —  Firmware File",
             "Step 4 of 4  —  Verify & Update",
         ]
         self.step_indicator.setText(titles[step])
 
+        # Guide firmware selection based on detected device
+        if self.device_ident and self.device_kind:
+            ext = ".kyc" if self.device_kind == "ESC" else ".upd"
+            model_name = format_model_name(self.device_ident)
+            self.basic_fw_hint.setText(
+                f"Firmware files are not bundled. Select an official {ext} file for your "
+                f"{model_name} (current v{self.device_ident[3]})."
+            )
+        else:
+            self.basic_fw_hint.setText(
+                "Firmware files are not bundled. Select a file downloaded from Acuvance to validate it before updating."
+            )
+
         # Disable navigation/inputs while busy or flashing
         self.btn_mode_basic.setEnabled(not self.is_flashing)
         self.btn_mode_adv.setEnabled(not self.is_flashing)
-        self.basic_port_combo.setEnabled(not busy)
         self.adv_port_combo.setEnabled(not busy)
         self.basic_refresh_btn.setEnabled(not busy)
         self.adv_refresh_btn.setEnabled(not busy)
@@ -1052,12 +1057,12 @@ class MainWindow(QMainWindow):
         self.btn_back.setEnabled(step > 0 and not busy)
         if step == 3:
             self.btn_next.setEnabled(False)
+        elif step == 0:
+            self.btn_next.setEnabled(not busy and self.kit_ok)
         elif step == 1:
-            self.btn_next.setEnabled(not busy and self.fw is not None)
-        elif step == 2:
             self.btn_next.setEnabled(not busy and self.device_ident is not None)
         else:
-            self.btn_next.setEnabled(not busy and has_port)
+            self.btn_next.setEnabled(not busy and self.fw is not None)
 
     def closeEvent(self, event):
         if self.is_flashing:
