@@ -98,6 +98,7 @@ class SerialWorker(QThread):
     progress = Signal(int, int)
     kit_result = Signal(bool, str, object)       # ok, message, seen_device
     device_result = Signal(bool, str, object, object)  # ok, message, kind, ident
+    presence_result = Signal(bool, object)       # present, kind_or_err
     flash_result = Signal(bool, str, object)     # ok, message, new_ident
 
     def __init__(self, action, port, fw=None, stop_event=None, parent=None):
@@ -123,6 +124,17 @@ class SerialWorker(QThread):
                 ident = link.identify()
                 log.write(f"DEVICE kind={kind} {describe_id(ident)}")
                 self.device_result.emit(True, f"Detected {kind}.", kind, ident)
+
+            elif self.action == "check_device":
+                kind = None
+                for _ in range(2):
+                    if self.stop_event.is_set():
+                        return
+                    kind = link.probe()
+                    if kind:
+                        break
+                    time.sleep(0.1)
+                self.presence_result.emit(kind is not None, kind)
 
             elif self.action == "flash":
                 log.write("FLASH START")
@@ -150,6 +162,9 @@ class SerialWorker(QThread):
             if self.action == "probe":
                 self.device_result.emit(False, "Detection cancelled.", None, None)
         except Exception as e:
+            if self.action == "check_device":
+                self.presence_result.emit(False, str(e))
+                return
             log.write(f"ERROR: {e}")
             if self.action == "check_kit":
                 self.kit_result.emit(False, str(e), None)
@@ -172,6 +187,8 @@ class MainWindow(QMainWindow):
 
         # Shared application state
         self.worker = None
+        self.presence_worker = None
+        self.presence_stop_event = None
         self.stop_event = None
         self.is_flashing = False
         self.kit_ok = False
@@ -184,6 +201,7 @@ class MainWindow(QMainWindow):
         self._last_ports = []
         self._port_is_cp2102 = {}
         self._auto_tested_port = None
+        self._poll_tick = 0
 
         self._build_ui()
         self._refresh_ports(reason="init")
@@ -253,12 +271,13 @@ class MainWindow(QMainWindow):
 
         main_layout.addWidget(make_separator())
 
-        # Footer status line + save log
+        # Footer status line + save log (Save Log hidden in Basic mode)
         footer = QHBoxLayout()
-        self.status_label = QLabel("Ready. Select your Update Device Kit port to begin.")
+        self.status_label = QLabel("Ready. Connect your Update Device Kit to begin.")
         footer.addWidget(self.status_label, 1)
         self.btn_save_log_footer = QPushButton("Save Log…")
         self.btn_save_log_footer.clicked.connect(self._save_log)
+        self.btn_save_log_footer.setVisible(False)
         footer.addWidget(self.btn_save_log_footer)
         main_layout.addLayout(footer)
 
@@ -563,8 +582,19 @@ class MainWindow(QMainWindow):
         self.mode_stack.setCurrentIndex(idx)
         self.btn_mode_basic.setChecked(idx == 0)
         self.btn_mode_adv.setChecked(idx == 1)
+        self.btn_save_log_footer.setVisible(idx == 1)
         if idx == 0:
             self._maybe_auto_test_kit(reason="mode_switch")
+        elif self.kit_ok and self.device_ident is not None:
+            self._start_presence_check()
+
+    def _wizard_back(self):
+        idx = self.wizard_stack.currentIndex()
+        if idx > 0:
+            self.wizard_stack.setCurrentIndex(idx - 1)
+            self._sync_ui()
+            if self.kit_ok and self.device_ident is not None:
+                self._start_presence_check()
 
     def _wizard_back(self):
         idx = self.wizard_stack.currentIndex()
@@ -582,11 +612,14 @@ class MainWindow(QMainWindow):
     def _poll_ports(self):
         if self._busy() or self.is_flashing:
             return
+        self._poll_tick += 1
         ports = list_serial_ports()
         snapshot = [(p["device"], p["is_cp2102"]) for p in ports]
-        if snapshot == self._last_ports:
+        if snapshot != self._last_ports:
+            self._apply_ports(ports, reason="monitor")
             return
-        self._apply_ports(ports, reason="monitor")
+        if self.kit_ok and self.device_ident is not None and self._poll_tick % 2 == 0:
+            self._start_presence_check()
 
     def _refresh_ports(self, _checked=False, *, reason="manual"):
         ports = list_serial_ports()
@@ -638,11 +671,13 @@ class MainWindow(QMainWindow):
         port_changed = new_port != prev_port
 
         if port_lost:
+            self._stop_presence_check()
             self._reset_device_status()
             disconnected = self.kit_ok or prev_port_was_cp2102
             self._reset_kit_status(disconnected=disconnected)
             self._append_log(f"[UI] PORT DISCONNECTED: {prev_port}")
         elif port_changed:
+            self._stop_presence_check()
             self._reset_device_status()
             self._reset_kit_status(disconnected=False)
         elif reason == "init" and new_port is None:
@@ -661,19 +696,63 @@ class MainWindow(QMainWindow):
         self._reset_kit_status()
         self._sync_ui()
 
-    def _reset_device_status(self):
+    def _reset_device_status(self, disconnected=False):
         self.device_kind = None
         self.device_ident = None
         self.basic_probe_bar.setRange(0, 1)
         self.basic_probe_bar.setValue(0)
-        set_dot(self.basic_dev_dot, "idle")
-        set_dot(self.adv_dev_dot, "idle")
-        self.basic_dev_text.setText("No device detected.")
-        self.adv_dev_text.setText("Not detected")
+        if disconnected:
+            set_dot(self.basic_dev_dot, "warn")
+            set_dot(self.adv_dev_dot, "warn")
+            self.basic_dev_text.setText("Device disconnected. Reconnect and power ON to detect again.")
+            self.adv_dev_text.setText("Disconnected")
+            self.status_label.setText("Device disconnected.")
+        else:
+            set_dot(self.basic_dev_dot, "idle")
+            set_dot(self.adv_dev_dot, "idle")
+            self.basic_dev_text.setText("No device detected.")
+            self.adv_dev_text.setText("Not detected")
         self.adv_dev_model.setText("—")
         self.adv_dev_ver.setText("—")
         self.adv_dev_raw.setText("—")
         self._evaluate_compatibility()
+
+    def _stop_presence_check(self):
+        if self.presence_worker is not None and self.presence_worker.isRunning():
+            if self.presence_stop_event is not None:
+                self.presence_stop_event.set()
+            self.presence_worker.wait(1000)
+        self.presence_worker = None
+
+    def _start_presence_check(self):
+        if self._busy() or self.is_flashing:
+            return
+        if self.presence_worker is not None and self.presence_worker.isRunning():
+            return
+        if not self.kit_ok or self.device_ident is None:
+            return
+        port = self._selected_port()
+        if not port:
+            return
+        self.presence_stop_event = threading.Event()
+        self.presence_worker = SerialWorker(
+            "check_device", port, stop_event=self.presence_stop_event, parent=self
+        )
+        self.presence_worker.presence_result.connect(self._on_presence_result)
+        self.presence_worker.finished.connect(self._on_presence_finished)
+        self.presence_worker.start()
+
+    def _on_presence_finished(self):
+        self.presence_worker = None
+
+    def _on_presence_result(self, present, info):
+        if self._busy() or self.is_flashing or self.device_ident is None:
+            return
+        if not present:
+            detail = f": {info}" if isinstance(info, str) and info else ""
+            self._append_log(f"[UI] DEVICE DISCONNECTED{detail}")
+            self._reset_device_status(disconnected=True)
+            self._sync_ui()
 
     def _reset_kit_status(self, disconnected=False):
         self.kit_ok = False
@@ -695,11 +774,9 @@ class MainWindow(QMainWindow):
             set_dot(self.adv_kit_dot, "idle")
             self.basic_kit_text.setText("Not tested yet.")
             self.adv_kit_text.setText("Untested")
-            self.status_label.setText("Ready. Select your Update Device Kit port to begin.")
+            self.status_label.setText("Ready. Connect your Update Device Kit to begin.")
 
     def _maybe_auto_test_kit(self, reason="monitor"):
-        if self.mode_stack.currentIndex() != 0:
-            return
         if self._busy() or self.is_flashing:
             return
         port = self._selected_port()
@@ -802,6 +879,7 @@ class MainWindow(QMainWindow):
     def _start_check_kit(self, _checked=False, *, auto=False):
         if self._busy():
             return
+        self._stop_presence_check()
         port = self._selected_port()
         if not port:
             if not auto:
@@ -844,6 +922,7 @@ class MainWindow(QMainWindow):
             if self.stop_event is not None and not self.is_flashing:
                 self.stop_event.set()
             return
+        self._stop_presence_check()
         port = self._selected_port()
         if not port:
             QMessageBox.warning(self, "No Port", "Select a serial port first.")
@@ -951,6 +1030,7 @@ class MainWindow(QMainWindow):
             self._append_log("[UI] FLASH ABORTED by user")
             return
 
+        self._stop_presence_check()
         self.is_flashing = True
         self.basic_flash_bar.setValue(0)
         self.adv_flash_bar.setValue(0)
@@ -1074,6 +1154,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self.port_monitor_timer.stop()
+        self._stop_presence_check()
         if self._busy() and self.stop_event is not None:
             self.stop_event.set()
             self.worker.wait(1500)
