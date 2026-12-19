@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import (
     QApplication,
@@ -181,10 +181,20 @@ class MainWindow(QMainWindow):
         self.compat_ok = False
         self.compat_msg = ""
         self.log_buffer = []
+        self._last_ports = []
+        self._port_is_cp2102 = {}
+        self._auto_tested_port = None
 
         self._build_ui()
-        self._refresh_ports()
+        self._refresh_ports(reason="init")
         self._sync_ui()
+
+        # Passively monitor serial port list for plug/unplug events (does not open ports).
+        self.port_monitor_timer = QTimer(self)
+        self.port_monitor_timer.setInterval(1000)
+        self.port_monitor_timer.timeout.connect(self._poll_ports)
+        self.port_monitor_timer.start()
+        QTimer.singleShot(150, lambda: self._maybe_auto_test_kit(reason="startup"))
 
     # ------------------------------------------------------------------ UI build
     def _build_ui(self):
@@ -549,6 +559,8 @@ class MainWindow(QMainWindow):
         self.mode_stack.setCurrentIndex(idx)
         self.btn_mode_basic.setChecked(idx == 0)
         self.btn_mode_adv.setChecked(idx == 1)
+        if idx == 0:
+            self._maybe_auto_test_kit(reason="mode_switch")
 
     def _wizard_back(self):
         idx = self.wizard_stack.currentIndex()
@@ -563,11 +575,46 @@ class MainWindow(QMainWindow):
             self._sync_ui()
 
     # ------------------------------------------------------------------ ports
-    def _refresh_ports(self):
+    def _poll_ports(self):
+        if self._busy() or self.is_flashing:
+            return
         ports = list_serial_ports()
+        snapshot = [(p["device"], p["is_cp2102"]) for p in ports]
+        if snapshot == self._last_ports:
+            return
+        self._apply_ports(ports, reason="monitor")
+
+    def _refresh_ports(self, _checked=False, *, reason="manual"):
+        ports = list_serial_ports()
+        self._apply_ports(ports, reason=reason)
+
+    def _apply_ports(self, ports, reason="monitor"):
+        prev_snapshot = self._last_ports
+        prev_devices = {d for d, _ in prev_snapshot}
+        prev_port = self._selected_port()
+        prev_port_was_cp2102 = self._port_is_cp2102.get(prev_port, False) if prev_port else False
+
+        new_devices = {p["device"] for p in ports}
+        self._last_ports = [(p["device"], p["is_cp2102"]) for p in ports]
+        self._port_is_cp2102 = {p["device"]: p["is_cp2102"] for p in ports}
+
+        if self._auto_tested_port and self._auto_tested_port not in new_devices:
+            self._auto_tested_port = None
+
+        # Choose which port should be selected:
+        # - If a new CP2102 appears and the current port isn't already a CP2102, auto-select it.
+        # - Otherwise keep the current port if still present, or fall back to the top-ranked port.
+        new_cp2102 = [p["device"] for p in ports if p["is_cp2102"] and p["device"] not in prev_devices]
+        if prev_port and prev_port in new_devices:
+            if new_cp2102 and not self._port_is_cp2102.get(prev_port, False):
+                target_port = new_cp2102[0]
+            else:
+                target_port = prev_port
+        else:
+            target_port = ports[0]["device"] if ports else None
+
         for combo in (self.basic_port_combo, self.adv_port_combo):
             combo.blockSignals(True)
-            current = combo.currentData()
             combo.clear()
             for p in ports:
                 label = p["device"]
@@ -576,12 +623,31 @@ class MainWindow(QMainWindow):
                 combo.addItem(label, p["device"])
             if not ports:
                 combo.addItem("No serial ports found", None)
-            elif current:
-                idx = combo.findData(current)
+            elif target_port:
+                idx = combo.findData(target_port)
                 if idx >= 0:
                     combo.setCurrentIndex(idx)
             combo.blockSignals(False)
+
+        new_port = self._selected_port()
+        port_lost = prev_port is not None and prev_port not in new_devices
+        port_changed = new_port != prev_port
+
+        if port_lost:
+            self._reset_device_status()
+            disconnected = self.kit_ok or prev_port_was_cp2102
+            self._reset_kit_status(disconnected=disconnected)
+            self._append_log(f"[UI] PORT DISCONNECTED: {prev_port}")
+        elif port_changed:
+            self._reset_device_status()
+            self._reset_kit_status(disconnected=False)
+        elif reason == "init" and new_port is None:
+            self._reset_kit_status(disconnected=False)
+
         self._sync_ui()
+
+        if reason != "init":
+            self._maybe_auto_test_kit(reason=reason)
 
     def _selected_port(self):
         return self.adv_port_combo.currentData()
@@ -591,22 +657,68 @@ class MainWindow(QMainWindow):
         self.adv_port_combo.blockSignals(True)
         self.adv_port_combo.setCurrentIndex(idx)
         self.adv_port_combo.blockSignals(False)
+        self._reset_device_status()
         self._reset_kit_status()
+        self._sync_ui()
 
     def _on_adv_port_changed(self):
         idx = self.adv_port_combo.currentIndex()
         self.basic_port_combo.blockSignals(True)
         self.basic_port_combo.setCurrentIndex(idx)
         self.basic_port_combo.blockSignals(False)
+        self._reset_device_status()
         self._reset_kit_status()
-
-    def _reset_kit_status(self):
-        self.kit_ok = False
-        set_dot(self.basic_kit_dot, "idle")
-        set_dot(self.adv_kit_dot, "idle")
-        self.basic_kit_text.setText("Not tested yet.")
-        self.adv_kit_text.setText("Untested")
         self._sync_ui()
+
+    def _reset_device_status(self):
+        self.device_kind = None
+        self.device_ident = None
+        self.basic_probe_bar.setRange(0, 1)
+        self.basic_probe_bar.setValue(0)
+        set_dot(self.basic_dev_dot, "idle")
+        set_dot(self.adv_dev_dot, "idle")
+        self.basic_dev_text.setText("No device detected.")
+        self.adv_dev_text.setText("Not detected")
+        self.adv_dev_model.setText("—")
+        self.adv_dev_ver.setText("—")
+        self.adv_dev_raw.setText("—")
+        self._evaluate_compatibility()
+
+    def _reset_kit_status(self, disconnected=False):
+        self.kit_ok = False
+        port = self._selected_port()
+        if disconnected:
+            set_dot(self.basic_kit_dot, "warn")
+            set_dot(self.adv_kit_dot, "warn")
+            self.basic_kit_text.setText("Update Device Kit disconnected. Plug it in to continue.")
+            self.adv_kit_text.setText("Disconnected")
+            self.status_label.setText("Update Device Kit disconnected.")
+        elif port is None:
+            set_dot(self.basic_kit_dot, "idle")
+            set_dot(self.adv_kit_dot, "idle")
+            self.basic_kit_text.setText("Waiting for Update Device Kit…")
+            self.adv_kit_text.setText("No port")
+            self.status_label.setText("No serial ports found. Plug in your Update Device Kit.")
+        else:
+            set_dot(self.basic_kit_dot, "idle")
+            set_dot(self.adv_kit_dot, "idle")
+            self.basic_kit_text.setText("Not tested yet.")
+            self.adv_kit_text.setText("Untested")
+            self.status_label.setText("Ready. Select your Update Device Kit port to begin.")
+
+    def _maybe_auto_test_kit(self, reason="monitor"):
+        if self.mode_stack.currentIndex() != 0:
+            return
+        if self._busy() or self.is_flashing:
+            return
+        port = self._selected_port()
+        if not port or not self._port_is_cp2102.get(port, False):
+            return
+        if self.kit_ok or self._auto_tested_port == port:
+            return
+        self._auto_tested_port = port
+        self._append_log(f"[UI] AUTO-DETECT: CP2102 detected on {port} ({reason}), testing kit…")
+        self._start_check_kit(auto=True)
 
     # ------------------------------------------------------------------ logging helpers
     def _append_log(self, line):
@@ -696,14 +808,22 @@ class MainWindow(QMainWindow):
         self.worker = None
         self._sync_ui()
 
-    def _start_check_kit(self):
+    def _start_check_kit(self, _checked=False, *, auto=False):
         if self._busy():
             return
         port = self._selected_port()
         if not port:
-            QMessageBox.warning(self, "No Port", "Select a serial port first.")
+            if not auto:
+                QMessageBox.warning(self, "No Port", "Select a serial port first.")
             return
-        self.status_label.setText(f"Testing Update Device Kit on {port}…")
+        set_dot(self.basic_kit_dot, "warn")
+        set_dot(self.adv_kit_dot, "warn")
+        self.basic_kit_text.setText("Testing kit…")
+        self.adv_kit_text.setText("Testing…")
+        if auto:
+            self.status_label.setText(f"Auto-detected CP2102 on {port} — testing Update Device Kit…")
+        else:
+            self.status_label.setText(f"Testing Update Device Kit on {port}…")
         self.worker = SerialWorker("check_kit", port, parent=self)
         self.worker.log_line.connect(self._append_log)
         self.worker.kit_result.connect(self._on_kit_result)
@@ -948,6 +1068,7 @@ class MainWindow(QMainWindow):
             )
             event.ignore()
             return
+        self.port_monitor_timer.stop()
         if self._busy() and self.stop_event is not None:
             self.stop_event.set()
             self.worker.wait(1500)
