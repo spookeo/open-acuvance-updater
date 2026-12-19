@@ -675,11 +675,15 @@ class MainWindow(QMainWindow):
             self._reset_device_status()
             disconnected = self.kit_ok or prev_port_was_cp2102
             self._reset_kit_status(disconnected=disconnected)
+            if not self.is_flashing and self.wizard_stack.currentIndex() > 0:
+                self.wizard_stack.setCurrentIndex(0)
             self._append_log(f"[UI] PORT DISCONNECTED: {prev_port}")
         elif port_changed:
             self._stop_presence_check()
             self._reset_device_status()
             self._reset_kit_status(disconnected=False)
+            if not self.is_flashing and self.wizard_stack.currentIndex() > 0:
+                self.wizard_stack.setCurrentIndex(0)
         elif reason == "init" and new_port is None:
             self._reset_kit_status(disconnected=False)
 
@@ -752,6 +756,8 @@ class MainWindow(QMainWindow):
             detail = f": {info}" if isinstance(info, str) and info else ""
             self._append_log(f"[UI] DEVICE DISCONNECTED{detail}")
             self._reset_device_status(disconnected=True)
+            if self.wizard_stack.currentIndex() > 1:
+                self.wizard_stack.setCurrentIndex(1)
             self._sync_ui()
 
     def _reset_kit_status(self, disconnected=False):
